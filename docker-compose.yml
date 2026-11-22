@@ -1,0 +1,29 @@
+# Auf dem Server: Code in /opt/paarkalender/app, Daten in /opt/paarkalender/daten (DATEN_DIR in .env).
+# Starten: cd /opt/paarkalender/app && docker compose up -d --build
+# Der Nginx Proxy Manager leitet paarkalender.stffnmr.de an paarkalender:8000 weiter.
+name: paarkalender
+
+services:
+  app:
+    build: .
+    image: paarkalender:latest
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Berlin
+    volumes:
+      # Datenbank, Sitzungsschlüssel, Sicherungen
+      - ${DATEN_DIR:-./data}:/data
+    networks:
+      proxy:                   # Nginx Proxy Manager
+        aliases:
+          - paarkalender
+    mem_limit: 160m
+    logging:
+      driver: local
+      options:
+        max-size: "2m"
+        max-file: "2"
+
+networks:
+  proxy:
+    external: true
