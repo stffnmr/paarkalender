@@ -92,10 +92,26 @@ const ICON = {
   ferien: '<svg aria-hidden="true" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="6" cy="6" r="2.2"/><path d="M6 1v1.2M6 9.8V11M1 6h1.2M9.8 6H11M2.5 2.5l.8.8M8.7 8.7l.8.8M2.5 9.5l.8-.8M8.7 3.3l.8-.8"/></svg>',
   allg: '<svg aria-hidden="true" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="6" cy="6" r="3"/></svg>',
 };
-const SYMBOLS = [['', 'ohne'], ['muell', 'Müll'], ['geb', 'Geburtstag'], ['tag', 'Feiertag & Anlass'], ['ferien', 'Ferien (Zeitraum)']];
+const SYMBOLS = [['', 'ohne'], ['muell', 'Abfall (farbige Punkte)'], ['geb', 'Geburtstag'], ['tag', 'Feiertag & Anlass'], ['ferien', 'Ferien (Zeitraum)']];
 const EVERY = [[15, 'alle 15 Minuten'], [30, 'alle 30 Minuten'], [60, 'stündlich'], [180, 'alle 3 Stunden'], [1440, 'täglich']];
 const ACTIONS = [['show', 'mit Titel'], ['busy', 'nur belegt'], ['hide', 'ausblenden']];
 const symIcon = (sym) => ICON[sym] || ICON.allg;
+
+// Abfall: Quellen mit Symbol „muell“ erscheinen als farbiger Punkt je Tonne neben dem Datum (Titel → Tonne);
+// mehrfache Einträge derselben Tonne am selben Tag ergeben einen Punkt, Unbekanntes (z. B. Sperrmüll) bleibt Text.
+const BINS = [['schwarz', 'Hausmüll', /schwarz|haus|rest/i], ['blau', 'Altpapier', /blau|papier|pappe|karton/i],
+  ['gelb', 'Wertstoff', /gelb|wertstoff|verpack/i], ['braun', 'Biomüll', /braun|bio/i]];
+const binOf = (ev) => (ev.symbol === 'muell' ? BINS.find((b) => b[2].test(ev.title)) || null : null);
+const binDot = (b) => `<span class="bin bin-${b[0]}"></span>`;
+
+function splitBins(gens) {
+  const found = new Set(gens.map((g) => binOf(g.ev)).filter(Boolean));
+  return { bins: BINS.filter((b) => found.has(b)), rest: gens.filter((g) => !binOf(g.ev)) };
+}
+
+function binsHtml(bins) {
+  return bins.length ? `<span class="bins" role="img" aria-label="Abfuhr: ${bins.map((b) => b[1]).join(', ')}">${bins.map(binDot).join('')}</span>` : '';
+}
 
 // --- Termine aufbereiten -------------------------------------------------------------
 
@@ -216,7 +232,7 @@ function renderCal() {
   for (let d = start; isoD(d) <= to; d = addDays(d, 1)) {
     const day = isoD(d);
     const list = byDay[day] || [];
-    const gens = generalOf(list, day, from, false);
+    const { bins, rest: gens } = splitBins(generalOf(list, day, from, false));
     const cls = ['cell'];
     if (d.getMonth() !== S.month.getMonth()) cls.push('off');
     if (wdIdx(d) >= 5) cls.push('weekend');
@@ -226,7 +242,7 @@ function renderCal() {
     const genHtml = gens.filter((g) => g.label).map((g) => `<span class="gen">${symIcon(g.ev.symbol)}${esc(g.ev.title)}</span>`).join('');
     cells.push(`<div class="${cls.join(' ')}">
       <button type="button" class="cell-hit" data-act="day" data-day="${day}" aria-label="${esc(longDate(day))}"></button>
-      <div class="chead"><span class="num">${d.getDate()}</span><span class="gens">${genHtml}</span></div>
+      <div class="chead"><span class="num">${d.getDate()}</span>${binsHtml(bins)}<span class="gens">${genHtml}</span></div>
       <div class="lanes">${calRows(list, day)}</div>
     </div>`);
   }
@@ -279,9 +295,9 @@ function renderList() {
   for (let d = first; isoD(d) <= to; d = addDays(d, 1)) {
     const day = isoD(d);
     const list = byDay[day] || [];
-    const gens = generalOf(list, day, from, true).filter((g) => g.label);
+    const { bins, rest: gens } = splitBins(generalOf(list, day, from, true).filter((g) => g.label));
     const own = list.filter((ev) => sideOf(ev) !== 'a');
-    if (!own.length && !gens.length) continue;
+    if (!own.length && !gens.length && !bins.length) continue;
     any = true;
     const w = isoWeek(d);
     if (w !== kw) {
@@ -298,7 +314,7 @@ function renderList() {
     if (day === S.today) cls.push('today');
     const genHtml = gens.length ? `<div class="lgens">${gens.map((g) => `<span class="gen">${symIcon(g.ev.symbol)}${esc(g.ev.title)}</span>`).join('')}</div>` : '';
     out.push(`<div class="${cls.join(' ')}" id="d-${day}">
-      <div class="ldate"><span class="lwd">${WD[wdIdx(d)]}</span><span class="lnum">${d.getDate()}</span></div>
+      <div class="ldate"><span class="lwd">${WD[wdIdx(d)]}</span><span class="lnum">${d.getDate()}</span>${binsHtml(bins)}</div>
       <div class="lrows">${genHtml}${listBlocks(list, day)}</div>
     </div>`);
   }
@@ -315,6 +331,7 @@ function legendHtml() {
     ${lg(left, 0, 'links')}${lg(right, 1, 'rechts')}
     <span class="lg side-j"><span class="dot"></span>Gemeinsam <span class="lg-hint">über beide</span></span>
     <span class="lg side-a"><span class="dot busy"></span>nur belegt</span>
+    ${BINS.filter((b) => S.events.some((ev) => binOf(ev) === b)).map((b) => `<span class="lg">${binDot(b)}${b[1]}</span>`).join('')}
   </div>`;
 }
 
@@ -526,9 +543,11 @@ function showEvent(ev) {
 // Tag ansehen (Handy: Kalenderzellen sind zum Tippen zu klein)
 function showDay(day) {
   const list = indexByDay(day, day)[day] || [];
-  const gens = generalOf(list, day, day, false);
+  const { bins, rest: gens } = splitBins(generalOf(list, day, day, false));
+  const genItems = [...bins.map((b) => `<span class="gen">${binDot(b)}${b[1]}</span>`),
+    ...gens.map((g) => `<span class="gen">${symIcon(g.ev.symbol)}${esc(g.ev.title)}</span>`)];
   openSheet(`${sheetHead(longDate(day))}
-    ${gens.length ? `<div class="lgens">${gens.map((g) => `<span class="gen">${symIcon(g.ev.symbol)}${esc(g.ev.title)}</span>`).join('')}</div>` : ''}
+    ${genItems.length ? `<div class="lgens">${genItems.join('')}</div>` : ''}
     ${list.some((ev) => sideOf(ev) !== 'a') ? `${colHead()}<div class="lrows">${listBlocks(list, day)}</div>` : '<p class="muted">Keine Termine.</p>'}
     <div class="sheet-foot"><span class="spacer-flex"></span>
       <button type="button" class="btn btn-tint" data-act="joint-new" data-day="${day}">${ICON.plus}Gemeinsamer Termin</button>
